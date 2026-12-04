@@ -21,7 +21,8 @@ class Profile {
   bool get isAdmin => role == 'admin';
   String get firstName => fullName.split(' ').first;
   String get initials {
-    final p = fullName.trim().split(RegExp(r'\s+'));
+    final p = fullName.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    if (p.isEmpty) return '?';
     return (p.first[0] + (p.length > 1 ? p.last[0] : '')).toUpperCase();
   }
 
@@ -174,6 +175,22 @@ class Notif {
   final DateTime at;
   bool read;
   Notif({required this.id, required this.title, required this.body, this.link, required this.at, this.read = false});
+}
+
+/// Label the leaderboard shows instead of the name of someone who chose to hide it.
+const hiddenName = 'Nama disembunyikan';
+
+/// Content type for an uploaded file, from its name. Null when the type is not allowed.
+String? mimeFor(String filename) {
+  final n = filename.toLowerCase();
+  if (n.endsWith('.pdf')) return 'application/pdf';
+  if (n.endsWith('.mp4')) return 'video/mp4';
+  if (n.endsWith('.webm')) return 'video/webm';
+  if (n.endsWith('.mov')) return 'video/quicktime';
+  if (n.endsWith('.png')) return 'image/png';
+  if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image/jpeg';
+  if (n.endsWith('.webp')) return 'image/webp';
+  return null;
 }
 
 class LeaderRow {

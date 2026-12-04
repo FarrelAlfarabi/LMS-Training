@@ -31,6 +31,13 @@ Future<void> main() async {
     repo = DemoRepo();
   }
   final state = AppState(repo);
+  if (!repo.isDemo) {
+    // Opened from an activation or reset email: ask for a new password before anything else.
+    if (Uri.base.path == '/password' && Uri.base.queryParameters['set'] == '1') state.mustSetPassword = true;
+    Supabase.instance.client.auth.onAuthStateChange.listen((e) {
+      if (e.event == AuthChangeEvent.passwordRecovery) state.setMustSetPassword(true);
+    });
+  }
   await state.boot();
   runApp(BigmaApp(state: state));
 }
@@ -43,6 +50,7 @@ GoRouter buildRouter(AppState st) => GoRouter(
       redirect: (c, s) {
         final p = s.uri.path;
         if (!st.signedIn) return _public.contains(p) ? null : '/login';
+        if (st.mustSetPassword) return p == '/password' ? null : '/password';
         if (st.needsConsent && p != '/welcome' && p != '/privacy') return '/welcome';
         if (_public.contains(p) && p != '/privacy') return st.profile!.isAdmin ? '/admin' : '/';
         final admin = st.profile!.isAdmin;

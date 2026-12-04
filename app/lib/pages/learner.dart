@@ -709,7 +709,9 @@ class NotificationsPage extends StatelessWidget {
                       await st.repo.markRead(list[i].id);
                       await st.refresh();
                     }
-                    if (context.mounted && list[i].link != null) context.go(list[i].link!);
+                    // Only follow links inside this app.
+                    final link = list[i].link;
+                    if (context.mounted && link != null && link.startsWith('/') && !link.startsWith('//')) context.go(link);
                   },
                   child: Container(
                     color: list[i].read ? null : const Color(0xFFFFFAF5),
@@ -780,9 +782,12 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 12),
           FilledButton(
             onPressed: () async {
-              final np = await st.repo.updateMyProfile(phone: _phone.text.trim());
-              st.setProfile(np);
-              if (context.mounted) toast(context, 'Profil disimpan.');
+              try {
+                st.setProfile(await st.repo.updateMyProfile(phone: _phone.text.trim()));
+                if (context.mounted) toast(context, 'Profil disimpan.');
+              } catch (e) {
+                if (context.mounted) toast(context, errText(e));
+              }
             },
             child: const Text('Simpan'),
           ),
@@ -796,8 +801,14 @@ class _ProfilePageState extends State<ProfilePage> {
             contentPadding: EdgeInsets.zero,
             value: p.hideOnLeaderboard,
             title: const Text('Sembunyikan nama saya di papan peringkat'),
-            subtitle: const Text('Rekan kerja melihat "Karyawan" dan inisial divisi, bukan nama Anda.', style: small),
-            onChanged: (v) async => st.setProfile(await st.repo.updateMyProfile(hideOnLeaderboard: v)),
+            subtitle: const Text('Rekan kerja melihat "$hiddenName" tanpa divisi. HR tetap melihat kemajuan Anda.', style: small),
+            onChanged: (v) async {
+              try {
+                st.setProfile(await st.repo.updateMyProfile(hideOnLeaderboard: v));
+              } catch (e) {
+                if (context.mounted) toast(context, errText(e));
+              }
+            },
           ),
           const Divider(),
           ro('Persetujuan data', p.consentAt == null ? 'Belum' : 'Disetujui ${fmtDate(p.consentAt)}'),

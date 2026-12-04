@@ -14,6 +14,9 @@ class AppState extends ChangeNotifier {
   int unread = 0;
   bool ready = false;
 
+  /// True after opening an activation or reset link from email: the person must choose a password first.
+  bool mustSetPassword = false;
+
   bool get signedIn => profile != null;
   bool get needsConsent => profile != null && profile!.consentAt == null;
 
@@ -40,6 +43,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setMustSetPassword(bool v) {
+    if (mustSetPassword == v) return;
+    mustSetPassword = v;
+    notifyListeners();
+  }
+
   void setProfile(Profile p) {
     profile = p;
     notifyListeners();
@@ -54,6 +63,7 @@ class AppState extends ChangeNotifier {
     await repo.signOut();
     profile = null;
     company = null;
+    mustSetPassword = false;
     points = 0;
     unread = 0;
     notifyListeners();

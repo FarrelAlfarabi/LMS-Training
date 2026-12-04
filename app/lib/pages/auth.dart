@@ -174,33 +174,34 @@ class _LoginPageState extends State<LoginPage> {
         FilledButton(onPressed: _busy ? null : _go, child: Text(_busy ? 'Memproses...' : 'Masuk')),
         const SizedBox(height: 12),
         OutlinedButton(onPressed: () => context.go('/activate'), child: const Text('Login pertama? Aktifkan akun')),
-        const SizedBox(height: 28),
-        Box(
-          color: C.navy50,
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Akun contoh untuk mencoba', style: h3(context)),
-            const SizedBox(height: 4),
-            const Text('Kata sandi: ${DemoRepo.demoPassword}', style: small),
-            const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _fill('rina.wulandari@contohsejahtera.example'),
-                  icon: const Icon(Icons.badge_outlined, size: 18),
-                  label: const Text('Karyawan: Rina')),
-              OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _fill('hendra.dharma@contohsejahtera.example'),
-                  icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
-                  label: const Text('HR: Hendra')),
-            ]),
-            const SizedBox(height: 8),
-            const Text('Untuk mencoba login pertama, aktifkan maya.anggraini@contohsejahtera.example.', style: small),
-            if (st.repo.isDemo) ...[
+        // Sample accounts and their password are shown only in demo mode, never on a real company's login page.
+        if (st.repo.isDemo) ...[
+          const SizedBox(height: 28),
+          Box(
+            color: C.navy50,
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Akun contoh untuk mencoba', style: h3(context)),
+              const SizedBox(height: 4),
+              const Text('Kata sandi: ${DemoRepo.demoPassword}', style: small),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _fill('rina.wulandari@contohsejahtera.example'),
+                    icon: const Icon(Icons.badge_outlined, size: 18),
+                    label: const Text('Karyawan: Rina')),
+                OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _fill('hendra.dharma@contohsejahtera.example'),
+                    icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+                    label: const Text('HR: Hendra')),
+              ]),
+              const SizedBox(height: 8),
+              const Text('Untuk mencoba login pertama, aktifkan maya.anggraini@contohsejahtera.example.', style: small),
               const SizedBox(height: 6),
               const Text('Mode contoh: data tersimpan di browser ini saja dan kembali awal saat dimuat ulang.', style: small),
-            ],
-          ]),
-        ),
+            ]),
+          ),
+        ],
       ],
     );
   }
@@ -215,7 +216,24 @@ class ActivatePage extends StatefulWidget {
 class _ActivatePageState extends State<ActivatePage> {
   final _email = TextEditingController(), _pw = TextEditingController(), _pw2 = TextEditingController();
   String? _err;
-  bool _busy = false;
+  bool _busy = false, _sent = false;
+
+  /// Real mode: send the activation link. The password is chosen after opening it.
+  Future<void> _send() async {
+    if (!_email.text.contains('@')) return setState(() => _err = 'Isi email kantor Anda.');
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    try {
+      await Scope.read(context).repo.sendActivation(_email.text);
+      if (mounted) setState(() => _sent = true);
+    } catch (x) {
+      if (mounted) setState(() => _err = errText(x));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _go() async {
     String? e;
@@ -233,14 +251,36 @@ class _ActivatePageState extends State<ActivatePage> {
       await st.onSignedIn(p);
       if (mounted) context.go('/welcome');
     } catch (x) {
-      setState(() => _err = errText(x));
+      if (mounted) setState(() => _err = errText(x));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => AuthFrame(
+  Widget build(BuildContext context) {
+    if (Scope.of(context).repo.activationByEmail) return _byEmail();
+    return _demo();
+  }
+
+  Widget _byEmail() => AuthFrame(
+        title: _sent ? 'Cek email Anda' : 'Aktifkan akun',
+        sub: _sent
+            ? 'Jika ${_email.text.trim()} sudah didaftarkan HR, tautan aktivasi sudah dikirim. Buka tautan itu untuk membuat kata sandi.'
+            : 'Masukkan email kantor yang didaftarkan HR. Kami kirim tautan untuk membuat kata sandi.',
+        children: [
+          _Err(_err),
+          if (!_sent) ...[
+            TextField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email kantor'), onSubmitted: (_) => _send()),
+            const SizedBox(height: 20),
+            FilledButton(onPressed: _busy ? null : _send, child: Text(_busy ? 'Mengirim...' : 'Kirim tautan aktivasi')),
+          ],
+          const SizedBox(height: 8),
+          TextButton(onPressed: () => context.go('/login'), child: const Text('Sudah punya akun? Masuk')),
+        ],
+      );
+
+  Widget _demo() => AuthFrame(
         title: 'Aktifkan akun',
         sub: 'HR sudah mendaftarkan email kantor Anda. Buat kata sandi untuk mulai belajar.',
         children: [
@@ -284,11 +324,11 @@ class _ForgotPageState extends State<ForgotPage> {
                       setState(() => _busy = true);
                       try {
                         await Scope.read(context).repo.sendReset(_email.text);
-                        setState(() => _sent = true);
+                        if (mounted) setState(() => _sent = true);
                       } catch (e) {
-                        setState(() => _err = errText(e));
+                        if (mounted) setState(() => _err = errText(e));
                       } finally {
-                        setState(() => _busy = false);
+                        if (mounted) setState(() => _busy = false);
                       }
                     },
               child: const Text('Kirim tautan'),
@@ -435,9 +475,25 @@ class PasswordPage extends StatefulWidget {
 class _PasswordPageState extends State<PasswordPage> {
   final _a = TextEditingController(), _b = TextEditingController();
   String? _err;
+  bool _busy = false;
+
+  /// The page is opened with go(), so there is often nothing to pop. Fall back to the profile or dashboard.
+  void _leave() {
+    final st = Scope.read(context);
+    if (context.canPop()) {
+      context.pop();
+    } else if (st.needsConsent) {
+      context.go('/welcome');
+    } else {
+      context.go(st.profile?.isAdmin == true ? '/admin' : '/profile');
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => PageBody(maxWidth: 480, children: [
-        PageHead('Ganti kata sandi', back: BackLink('Kembali', () => context.pop())),
+  Widget build(BuildContext context) {
+    final first = Scope.of(context).mustSetPassword;
+    return PageBody(maxWidth: 480, children: [
+        PageHead(first ? 'Buat kata sandi' : 'Ganti kata sandi', back: first ? null : BackLink('Kembali', _leave)),
         _Err(_err),
         TextField(controller: _a, obscureText: true, decoration: const InputDecoration(labelText: 'Kata sandi baru', helperText: 'Minimal 8 karakter')),
         const SizedBox(height: 12),
@@ -446,21 +502,29 @@ class _PasswordPageState extends State<PasswordPage> {
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton(
-            onPressed: () async {
-              if (_a.text.length < 8) return setState(() => _err = 'Kata sandi minimal 8 karakter.');
-              if (_a.text != _b.text) return setState(() => _err = 'Kedua kata sandi belum sama.');
-              try {
-                await Scope.read(context).repo.changePassword(_a.text);
-                if (context.mounted) {
-                  toast(context, 'Kata sandi diganti.');
-                  context.pop();
-                }
-              } catch (e) {
-                setState(() => _err = errText(e));
-              }
-            },
+            onPressed: _busy
+                ? null
+                : () async {
+                    if (_a.text.length < 8) return setState(() => _err = 'Kata sandi minimal 8 karakter.');
+                    if (_a.text != _b.text) return setState(() => _err = 'Kedua kata sandi belum sama.');
+                    final st = Scope.read(context);
+                    setState(() => _busy = true);
+                    try {
+                      await st.repo.changePassword(_a.text);
+                      st.setMustSetPassword(false);
+                      if (mounted) {
+                        toast(context, 'Kata sandi disimpan.');
+                        _leave();
+                      }
+                    } catch (e) {
+                      if (mounted) setState(() => _err = errText(e));
+                    } finally {
+                      if (mounted) setState(() => _busy = false);
+                    }
+                  },
             child: const Text('Simpan kata sandi'),
           ),
         ),
       ]);
+  }
 }
