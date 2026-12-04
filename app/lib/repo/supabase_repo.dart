@@ -54,17 +54,31 @@ class SupabaseRepo implements Repo {
   }
 
   @override
-  Future<Profile> activate(String email, String password) async {
-    final res = await _db.functions.invoke('activate', body: {'email': email.trim().toLowerCase(), 'password': password});
-    final data = res.data;
-    if (data is Map && data['error'] != null) throw AuthFailure(data['error'].toString());
-    return signIn(email, password);
+  bool get activationByEmail => true;
+
+  @override
+  Future<void> sendActivation(String email) async {
+    try {
+      final res = await _db.functions.invoke('activate', body: {'email': email.trim().toLowerCase()});
+      final data = res.data;
+      if (data is Map && data['error'] != null) throw AuthFailure(data['error'].toString());
+    } on FunctionException catch (e) {
+      final d = e.details;
+      throw AuthFailure(d is Map && d['error'] != null ? d['error'].toString() : 'Tautan belum bisa dikirim. Coba lagi nanti.');
+    }
   }
+
+  @override
+  Future<Profile> activate(String email, String password) =>
+      throw AuthFailure('Buka tautan aktivasi yang dikirim ke email Anda untuk membuat kata sandi.');
+
+  /// Where links in emails send people: the set-password page of this app.
+  String get _setPasswordUrl => '${Uri.base.origin}/password?set=1';
 
   @override
   Future<void> sendReset(String email) async {
     try {
-      await _db.auth.resetPasswordForEmail(email.trim().toLowerCase(), redirectTo: Uri.base.origin);
+      await _db.auth.resetPasswordForEmail(email.trim().toLowerCase(), redirectTo: _setPasswordUrl);
     } on AuthException catch (e) {
       throw AuthFailure(e.message);
     }
@@ -101,6 +115,7 @@ class SupabaseRepo implements Repo {
     final att = await _db.from('attempts').select('course_id, test_kind, score, passed, created_at').eq('user_id', uid);
     final due = {for (final a in asg) a['course_id'] as String: a['due_at'] == null ? null : DateTime.parse(a['due_at'])};
     final doneSet = {for (final d in done) d['step_id'] as String};
+    await _signMedia(courses);
     return [
       for (final c in courses)
         if (c.published || onlyId != null)
@@ -116,6 +131,20 @@ class SupabaseRepo implements Repo {
             passMark: c.passMark ?? co.passMark,
           )
     ];
+  }
+
+  /// Lesson files sit in a private bucket. Swap each stored path for a link that works for one hour.
+  /// Full links (http, data) and the bundled sample files (media/...) are left as they are.
+  static bool _isStoragePath(String u) => !(u.startsWith('http') || u.startsWith('data:') || u.startsWith('/') || u.startsWith('media/'));
+
+  Future<void> _signMedia(List<Course> courses) async {
+    final steps = [for (final c in courses) ...c.steps.where((s) => s.mediaUrl != null && _isStoragePath(s.mediaUrl!))];
+    if (steps.isEmpty) return;
+    final signed = await _db.storage.from('course-media').createSignedUrls(steps.map((s) => s.mediaUrl!).toSet().toList(), 3600);
+    final byPath = {for (final s in signed) s.path: s.signedUrl};
+    for (final s in steps) {
+      s.mediaUrl = byPath[s.mediaUrl] ?? s.mediaUrl;
+    }
   }
 
   @override
@@ -313,28 +342,33 @@ class SupabaseRepo implements Repo {
 
   @override
   Future<void> saveQuestions(String courseId, String kind, List<Question> qs) async {
-    await _db.from('questions').delete().eq('course_id', courseId).eq('test_kind', kind);
-    if (qs.isEmpty) return;
-    final rows = await _db
-        .from('questions')
-        .insert([
-          for (var i = 0; i < qs.length; i++) {'course_id': courseId, 'test_kind': kind, 'position': i, 'body': qs[i].body, 'options': qs[i].options}
-        ])
-        .select('id, position');
-    final byPos = {for (final r in rows) r['position'] as int: r['id'] as String};
-    await _db.from('question_keys').insert([
-      for (var i = 0; i < qs.length; i++) {'question_id': byPos[i], 'answer': qs[i].answer ?? 0}
-    ]);
+    // One database call: either every question is saved or nothing changes (see save_questions in 0002).
+    await _db.rpc('save_questions', params: {
+      'p_course': courseId,
+      'p_kind': kind,
+      'p_items': [for (final q in qs) {'body': q.body, 'options': q.options, 'answer': q.answer ?? 0}],
+    });
   }
 
-  @override
-  Future<String> uploadMedia(Uint8List bytes, String filename) async {
+  Future<String> _upload(String bucket, Uint8List bytes, String filename, Set<String> allowed) async {
+    final mime = mimeFor(filename);
+    if (mime == null || !allowed.contains(mime)) throw AuthFailure('Jenis file ini tidak didukung.');
     final co = await company();
     final safe = filename.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final path = '${co.id}/${DateTime.now().millisecondsSinceEpoch}_$safe';
-    await _db.storage.from('course-media').uploadBinary(path, bytes,
-        fileOptions: FileOptions(contentType: safe.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'video/mp4'));
-    return _db.storage.from('course-media').getPublicUrl(path);
+    await _db.storage.from(bucket).uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+    return path;
+  }
+
+  @override
+  Future<String> uploadMedia(Uint8List bytes, String filename) =>
+      // Private bucket: the step stores the path. Learners get a short lived link when they open the class.
+      _upload('course-media', bytes, filename, const {'application/pdf', 'video/mp4', 'video/webm', 'video/quicktime'});
+
+  @override
+  Future<String> uploadLogo(Uint8List bytes, String filename) async {
+    final path = await _upload('company-logos', bytes, filename, const {'image/png', 'image/jpeg', 'image/webp'});
+    return _db.storage.from('company-logos').getPublicUrl(path);
   }
 
   @override

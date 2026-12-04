@@ -106,6 +106,12 @@ class DemoRepo implements Repo {
   }
 
   @override
+  bool get activationByEmail => false;
+
+  @override
+  Future<void> sendActivation(String email) async {}
+
+  @override
   Future<Profile> activate(String email, String password) async {
     await _load();
     final e = email.trim().toLowerCase();
@@ -229,14 +235,14 @@ class DemoRepo implements Repo {
   Future<List<LeaderRow>> leaderboard() async {
     final rows = _profiles.values.where((p) => !p.isAdmin).map((p) {
       final pts = (_ledger[p.id] ?? const <(String, PointsEntry)>[]).fold<int>(0, (a, e) => a + e.$2.amount);
-      final name = p.hideOnLeaderboard && p.id != _me ? 'Karyawan ${(p.dept ?? 'X')[0]}.' : p.fullName;
-      return (p, name, pts);
+      final hidden = p.hideOnLeaderboard && p.id != _me;
+      return (p, hidden ? hiddenName : p.fullName, pts, hidden);
     }).toList()
       ..sort((a, b) => b.$3 != a.$3 ? b.$3.compareTo(a.$3) : a.$2.compareTo(b.$2));
     final out = <LeaderRow>[];
     for (var i = 0; i < rows.length; i++) {
       final rank = i > 0 && rows[i].$3 == rows[i - 1].$3 ? out.last.rank : i + 1;
-      out.add(LeaderRow(rank, rows[i].$2, rows[i].$1.dept, rows[i].$3, rows[i].$1.id == _me));
+      out.add(LeaderRow(rank, rows[i].$2, rows[i].$4 ? null : rows[i].$1.dept, rows[i].$3, rows[i].$1.id == _me));
     }
     return out;
   }
@@ -341,7 +347,16 @@ class DemoRepo implements Repo {
   @override
   Future<String> uploadMedia(Uint8List bytes, String filename) async {
     _requireAdmin();
-    final mime = filename.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'video/mp4';
+    final mime = mimeFor(filename);
+    if (mime == null || mime.startsWith('image/')) throw AuthFailure('Jenis file ini tidak didukung.');
+    return Uri.dataFromBytes(bytes, mimeType: mime).toString();
+  }
+
+  @override
+  Future<String> uploadLogo(Uint8List bytes, String filename) async {
+    _requireAdmin();
+    final mime = mimeFor(filename);
+    if (mime == null || !mime.startsWith('image/')) throw AuthFailure('Logo harus PNG, JPG, atau WebP.');
     return Uri.dataFromBytes(bytes, mimeType: mime).toString();
   }
 

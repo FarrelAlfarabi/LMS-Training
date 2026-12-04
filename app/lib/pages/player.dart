@@ -93,6 +93,7 @@ class _LessonState extends State<_Lesson> {
     try {
       final pts = await st.repo.completeStep(widget.step.id);
       await st.refresh();
+      if (!mounted) return;
       setState(() => _done = true);
       if (mounted && pts > 0) toast(context, 'Materi selesai. +$pts poin');
     } catch (e) {
@@ -273,6 +274,7 @@ class _TestState extends State<_Test> {
     if (_post) {
       _timer?.cancel();
       _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!mounted) return t.cancel();
         setState(() => _left--);
         if (_left <= 0) {
           t.cancel();
@@ -283,12 +285,14 @@ class _TestState extends State<_Test> {
   }
 
   Future<void> _submit({bool force = false}) async {
+    if (_busy || _res != null) return;
     final blank = _a.where((x) => x == null).length;
     if (!force) {
       final ok = await confirm(context, 'Kirim jawaban?',
           blank > 0 ? 'Masih ada $blank soal belum dijawab. Soal kosong dihitung salah.' : 'Jawaban tidak bisa diubah setelah dikirim.',
           yes: 'Kirim');
-      if (!ok) return;
+      // The timer may have sent the answers while this question was open. Do not send twice (it would use a second attempt).
+      if (!ok || !mounted || _busy || _res != null) return;
     }
     _timer?.cancel();
     setState(() => _busy = true);
@@ -296,6 +300,7 @@ class _TestState extends State<_Test> {
     try {
       final r = await st.repo.submitTest(widget.lc.course.id, widget.kind, _a);
       await st.refresh();
+      if (!mounted) return;
       setState(() => _res = r);
       if (mounted && r.passed == true) _askSurvey();
     } catch (e) {
@@ -336,8 +341,12 @@ class _TestState extends State<_Test> {
       ),
     );
     if (sent == true && mounted) {
-      await Scope.read(context).repo.submitSurvey(widget.lc.course.id, rating, note.text.trim().isEmpty ? null : note.text.trim());
-      if (mounted) toast(context, 'Terima kasih atas masukannya.');
+      try {
+        await Scope.read(context).repo.submitSurvey(widget.lc.course.id, rating, note.text.trim().isEmpty ? null : note.text.trim());
+        if (mounted) toast(context, 'Terima kasih atas masukannya.');
+      } catch (e) {
+        if (mounted) toast(context, errText(e));
+      }
     }
   }
 

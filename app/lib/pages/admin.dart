@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../models.dart';
@@ -186,7 +185,7 @@ class _PeoplePageState extends State<PeoplePage> {
     final list = <InviteInput>[];
     final bad = <int>[];
     for (var i = 0; i < lines.length; i++) {
-      final cols = lines[i].replaceAll('﻿', '').split(RegExp(r'[;,]')).map((s) => s.trim().replaceAll('"', '')).toList();
+      final cols = csvCells(lines[i].replaceAll('﻿', ''));
       if (i == 0 && cols.first.toLowerCase().contains('nama')) continue;
       if (cols.length < 2 || !cols[1].contains('@')) {
         bad.add(i + 1);
@@ -950,7 +949,8 @@ class _ReportsPageState extends State<ReportsPage> {
           PageHead('Laporan', sub: '${rows.length} baris · ${rows.where((r) => r.completed).length} selesai · ${rows.where((r) => r.late).length} terlambat', actions: [
             FilledButton.icon(
               onPressed: () {
-                String esc(String s) => '"${s.replaceAll('"', '""')}"';
+                // Quote every cell, and put an apostrophe before = + - @ so Excel never runs a cell as a formula.
+                String esc(String s) => '"${(RegExp(r'^[=+\-@\t\r]').hasMatch(s) ? "'$s" : s).replaceAll('"', '""')}"';
                 final csv = StringBuffer('Nama,Email,Divisi,Kelas,Tenggat,Langkah selesai,Total langkah,Nilai post test terbaik,Status\n');
                 for (final r in rows) {
                   csv.writeln([esc(r.person), esc(r.email), esc(r.dept), esc(r.course), r.dueAt == null ? '' : fmtDate(r.dueAt), r.stepsDone, r.stepsTotal, r.bestScore ?? '', r.status].join(','));
@@ -1036,11 +1036,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
                   OutlinedButton(
                     onPressed: () async {
-                      final f = await pickOne(type: FileType.image);
+                      final f = await pickOne(extensions: ['png', 'jpg', 'jpeg', 'webp']);
                       if (f == null || !context.mounted) return;
                       try {
-                        final url = await Scope.read(context).repo.uploadMedia(f.bytes, f.name);
-                        setState(() => co = co.copyWith(logoUrl: url));
+                        if (f.bytes.length > 1024 * 1024) {
+                          if (context.mounted) toast(context, 'Logo maksimal 1 MB.');
+                          return;
+                        }
+                        final url = await Scope.read(context).repo.uploadLogo(f.bytes, f.name);
+                        if (mounted) setState(() => co = co.copyWith(logoUrl: url));
                       } catch (e) {
                         if (context.mounted) toast(context, errText(e));
                       }
@@ -1101,4 +1105,42 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ]);
+}
+
+/// Splits one CSV line into cells. Understands quotes, so "Santoso, S.Kom." stays one cell.
+/// Accepts comma or semicolon (Excel in Indonesian settings saves with semicolons).
+List<String> csvCells(String line) {
+  // Use whichever separator appears more often outside quotes.
+  var inQ = false, commas = 0, semis = 0;
+  for (final ch in line.split('')) {
+    if (ch == '"') inQ = !inQ;
+    if (!inQ && ch == ',') commas++;
+    if (!inQ && ch == ';') semis++;
+  }
+  final sep = semis > commas ? ';' : ',';
+  final out = <String>[];
+  final cur = StringBuffer();
+  var quoted = false;
+  for (var i = 0; i < line.length; i++) {
+    final ch = line[i];
+    if (quoted) {
+      if (ch == '"' && i + 1 < line.length && line[i + 1] == '"') {
+        cur.write('"');
+        i++;
+      } else if (ch == '"') {
+        quoted = false;
+      } else {
+        cur.write(ch);
+      }
+    } else if (ch == '"') {
+      quoted = true;
+    } else if (ch == sep) {
+      out.add(cur.toString().trim());
+      cur.clear();
+    } else {
+      cur.write(ch);
+    }
+  }
+  out.add(cur.toString().trim());
+  return out;
 }

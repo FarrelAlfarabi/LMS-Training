@@ -72,7 +72,7 @@ courses = [
       steps=[('pre', None, 'Pre test', '5 soal', None, 10), ('video', 'Mengenal stres', 'Pengantar', '0:30', 'stres-1', 50),
              ('video', 'Mengenal stres', 'Sumber stres di kantor', '0:30', 'stres-2', 50),
              ('pdf', 'Ringkasan', 'Ringkasan materi', 'PDF 3 halaman', 'ringkasan-stres', 3), ('post', None, 'Post test', '10 soal · 30 menit', None, 60)],
-      pre=stress_post[:5], post=stress_post),
+      pre=[dict(x) for x in stress_post[:5]], post=stress_post),  # copies: the same question dict in both lists gave both the same id
  dict(key='c2', title='Pelindungan Data Pribadi untuk Karyawan', category='Kepatuhan', art=2, published=True, duration_label='2 jam',
       description='Apa itu data pribadi, kewajiban perusahaan dan karyawan menurut UU PDP, dan cara menangani data pelanggan dengan aman.',
       outcomes=['Membedakan data pribadi umum dan spesifik', 'Menangani data pelanggan sesuai prosedur', 'Melaporkan dugaan kebocoran data'],
@@ -235,11 +235,11 @@ out = ['-- Fictional sample data. Demo password for every seeded account: BigmaD
 co = company
 out.append("insert into companies(id,name,mark,pass_mark,hr_email,hr_whatsapp) values (%s,%s,%s,%s,%s,%s);" % tuple(s(co[k]) for k in ('id', 'name', 'mark', 'pass_mark', 'hr_email', 'hr_whatsapp')))
 for p in people:
-    out.append("insert into invites(company_id,email,full_name,dept,title,role,user_id,status) values (%s,%s,%s,%s,%s,%s,%s,%s);" % (
-        s(co['id']), s(p['email']), s(p['full_name']), s(p['dept']), s(p['title']), s(p['role']), s(p['id'] if p['status'] == 'active' else None), s(p['status'])))
-    if p['status'] != 'active' and p['full_name'] not in invited_only:
-        continue
+    # The invite points at the login (auth.users), so for active people it is written after the login exists.
+    invite_sql = "insert into invites(company_id,email,full_name,dept,title,role,user_id,status) values (%s,%s,%s,%s,%s,%s,%s,%s);" % (
+        s(co['id']), s(p['email']), s(p['full_name']), s(p['dept']), s(p['title']), s(p['role']), s(p['id'] if p['status'] == 'active' else None), s(p['status']))
     if p['status'] != 'active':
+        out.append(invite_sql)
         continue
     out.append(("insert into auth.users(instance_id,id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,confirmation_token,recovery_token,email_change_token_new,email_change) "
                 "values ('00000000-0000-0000-0000-000000000000',%s,'authenticated','authenticated',%s,crypt('BigmaDemo2026!',gen_salt('bf')),now(),'{\"provider\":\"email\",\"providers\":[\"email\"]}','{}',now(),now(),'','','','');") % (s(p['id']), s(p['email'])))
@@ -247,6 +247,7 @@ for p in people:
     out.append("insert into profiles(id,company_id,full_name,email,dept,title,phone,role,consent_at,hide_on_leaderboard) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s);" % (
         s(p['id']), s(co['id']), s(p['full_name']), s(p['email']), s(p['dept']), s(p['title']), s(p['phone']), s(p['role']),
         "'2026-10-06T02:00:00Z'", s(p['hide'])))
+    out.append(invite_sql)
 for c in courses:
     out.append("insert into courses(id,company_id,title,category,description,outcomes,duration_label,art,published) values (%s,%s,%s,%s,%s,%s,%s,%s,%s);" % (
         s(c['id']), s(co['id']), s(c['title']), s(c['category']), s(c['description']), s(c['outcomes']), s(c['duration_label']), s(c['art']), s(c['published'])))

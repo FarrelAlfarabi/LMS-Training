@@ -295,7 +295,9 @@ class Avatar extends StatelessWidget {
 }
 
 String initialsOf(String name) {
-  final p = name.trim().split(RegExp(r'\s+'));
+  if (name == hiddenName) return '?';
+  final p = name.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+  if (p.isEmpty) return '?';
   return (p.first[0] + (p.length > 1 ? p.last[0] : '')).toUpperCase();
 }
 

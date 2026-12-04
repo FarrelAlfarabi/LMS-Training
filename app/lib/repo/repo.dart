@@ -16,7 +16,13 @@ abstract class Repo {
   Future<Profile?> restore();
   Future<Profile> signIn(String email, String password);
 
-  /// First login for an invited employee: sets their password and links the invite.
+  /// True when first login works by an emailed link (real mode). False in demo mode, where the password is set here.
+  bool get activationByEmail;
+
+  /// Real mode: emails an activation link to an invited address. The person sets a password after opening it.
+  Future<void> sendActivation(String email);
+
+  /// Demo mode only: first login for an invited employee, sets their password directly.
   Future<Profile> activate(String email, String password);
   Future<void> sendReset(String email);
   Future<void> changePassword(String newPassword);
@@ -45,7 +51,11 @@ abstract class Repo {
   Future<void> deleteCourse(String id);
   Future<List<Question>> adminQuestions(String courseId, String kind);
   Future<void> saveQuestions(String courseId, String kind, List<Question> qs);
+  /// Uploads a lesson video or PDF. Returns the value to store in the step (a private storage path in real mode).
   Future<String> uploadMedia(Uint8List bytes, String filename);
+
+  /// Uploads the company logo (PNG, JPG or WebP). Returns a link that can be shown as an image.
+  Future<String> uploadLogo(Uint8List bytes, String filename);
   Future<int> assign(String courseId, List<String> userIds, DateTime? dueAt);
   Future<Map<String, DateTime?>> assignmentsFor(String courseId); // userId -> due
   Future<List<ReportRow>> report();
